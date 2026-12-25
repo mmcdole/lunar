@@ -543,23 +543,25 @@ func (function *functionState) releaseRegisters(mark int) {
 	function.registerTop = mark
 }
 
-// jumpList is an allocation-free chain of pending JMP instructions. Zero is
-// empty, so expression descriptors need no sentinel initialization. Non-empty
-// values encode the head pc plus one. Each unresolved instruction's sBx field
-// points to the next pc; -1 terminates the chain.
-type jumpList int
+// jumpList links unresolved jumps through their sBx operands, using -1
+// to end the chain. Store both endpoints so joining lists is constant time
+// even for long and/or expressions. The head is one-based to keep zero empty.
+type jumpList struct {
+	head int
+	tail int
+}
 
-const emptyJumpList jumpList = 0
+var emptyJumpList jumpList
 
 func jumpAt(pc int) jumpList {
-	return jumpList(pc + 1)
+	return jumpList{head: pc + 1, tail: pc}
 }
 
 func (list jumpList) pc() int {
 	if list == emptyJumpList {
 		panic("lua: empty jump list has no program counter")
 	}
-	return int(list) - 1
+	return list.head - 1
 }
 
 func (function *functionState) emitJump(line uint32) jumpList {
@@ -579,17 +581,10 @@ func (function *functionState) joinJumps(
 		return first, nil
 	}
 
-	tail := first
-	for {
-		next := function.nextJump(tail)
-		if next == emptyJumpList {
-			break
-		}
-		tail = next
-	}
-	if syntaxError := function.setJump(tail, second.pc()); syntaxError != nil {
+	if syntaxError := function.setControlTarget(first.tail, second.pc()); syntaxError != nil {
 		return emptyJumpList, syntaxError
 	}
+	first.tail = second.tail
 	return first, nil
 }
 
@@ -730,7 +725,7 @@ func (function *functionState) nextJump(list jumpList) jumpList {
 		function.builder.code[next].opcode() != opJump {
 		panic("lua: malformed pending jump link")
 	}
-	return jumpAt(next)
+	return jumpList{head: next + 1, tail: list.tail}
 }
 
 func (function *functionState) setJump(

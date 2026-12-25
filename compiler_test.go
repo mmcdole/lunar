@@ -2,6 +2,7 @@ package lua
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
@@ -242,13 +243,24 @@ func TestCompilerPatchesAllocationFreeJumpLists(t *testing.T) {
 		t.Fatal(syntaxError)
 	}
 
+	// Join two nonempty chains, then append another exit. Each join must
+	// preserve the tail of the second chain and every preceding link.
+	join := func(a, b jumpList) jumpList {
+		t.Helper()
+		list, err := function.joinJumps(a, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
 	first := function.emitJump(2)
 	function.emitABC(opLoadNil, 0, 0, 0, 3)
 	second := function.emitJump(4)
-	list, syntaxError := function.joinJumps(first, second)
-	if syntaxError != nil {
-		t.Fatal(syntaxError)
-	}
+	third := function.emitJump(4)
+	fourth := function.emitJump(4)
+	fifth := function.emitJump(4)
+	list := join(join(first, second), join(third, fourth))
+	list = join(list, fifth)
 	if syntaxError = function.patchJumpsToHere(list); syntaxError != nil {
 		t.Fatal(syntaxError)
 	}
@@ -258,7 +270,7 @@ func TestCompilerPatchesAllocationFreeJumpLists(t *testing.T) {
 	if syntaxError != nil {
 		t.Fatal(syntaxError)
 	}
-	for _, pc := range []int{first.pc(), second.pc()} {
+	for _, pc := range []int{first.pc(), second.pc(), third.pc(), fourth.pc(), fifth.pc()} {
 		if got := pc + 1 + prototype.code[pc].sbx(); got != target {
 			t.Fatalf("jump at %d targets %d, want %d", pc, got, target)
 		}
@@ -319,5 +331,24 @@ func TestCompilerRejectsUnboundExpressionResult(t *testing.T) {
 		syntaxError.Category() != SyntaxError ||
 		!strings.Contains(syntaxError.Error(), "unresolved expression") {
 		t.Fatalf("finish error = %v", syntaxError)
+	}
+}
+
+func BenchmarkCompileLogicalChain(b *testing.B) {
+	for _, operator := range []string{"and", "or"} {
+		for _, count := range []int{64, 512, 4096} {
+			b.Run(operator+"/"+strconv.Itoa(count), func(b *testing.B) {
+				source := "local x = ...; return " + strings.Repeat("x "+operator+" ", count) + "123"
+				b.ReportAllocs()
+				b.SetBytes(int64(len(source)))
+				for b.Loop() {
+					prototype, err := compileSource("@chain.lua", source)
+					if err != nil {
+						b.Fatal(err)
+					}
+					benchmarkPrototype = prototype
+				}
+			})
+		}
 	}
 }

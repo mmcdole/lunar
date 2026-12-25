@@ -28,11 +28,11 @@ type compiledExpression struct {
 	constant   slot
 	trueExits  jumpList
 	falseExits jumpList
-	kind       expressionKind
 	info       int
 	aux        int
 	ownedBase  int
 	line       uint32
+	kind       expressionKind
 	assignable bool
 }
 
