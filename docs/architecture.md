@@ -16,9 +16,9 @@ are grouped by responsibility:
 | `prototype.go`, `opcode.go`, `verify.go`, `chunk.go` | Immutable code, instruction representation, verification, and binary chunks |
 | `state.go`, `ownership.go`, `value.go` | Runtime lifecycle, host ownership and admission, and value representation |
 | `function.go`, `coroutine.go`, `userdata.go` | Runtime objects and their owning handles |
-| `table.go`, `table_storage.go`, `table_store.go`, `table_tree.go` | Table API and raw readers, mutation and array layout, hashed records, and Go tree conversion |
-| `call_api.go`, `call_frames.go`, `call_native.go`, `protected.go` | Host entry, activation layout, callback reentry, and protected execution checkpoints |
-| `native.go`, `native_frame.go` | Native construction/dispatch and borrowed callback access/results |
+| `table.go`, `table_storage.go`, `table_hash.go`, `table_tree.go` | Table API and raw readers, mutation and array layout, hashed records, and Go tree conversion |
+| `call_api.go`, `call_frames.go`, `stack.go`, `call_nested.go`, `protected.go` | Host entry, activation layout, stack storage, callback reentry, and protected execution checkpoints |
+| `native.go`, `native_direct.go`, `native_frame.go` | Native construction/dispatch and borrowed callback access/results |
 | `execute*`, `operation.go`, `metamethod.go` | Instruction execution and specialized call transitions, host Lua operations, and metamethod selection |
 | `collection.go`, `collection_control.go`, `collection_finalizer.go`, `collection_heap.go` | Object tracing/sweeping, scheduling and limits, finalizer execution, and retained heap accounting |
 | `load*`, `script_loader.go`, `debug.go`, `error.go` | Loading, script access, inspection, and failures |
@@ -117,6 +117,10 @@ immutable metadata while parsing and does not retain an abstract syntax tree.
 Transient expression descriptors carry register placement, open-result, and
 control-flow state until their consumer is known.
 
+`compiler_control.go` threads pending jumps through the instructions' offset
+fields. Each list tracks both ends so joining short-circuit exits takes
+constant time. Patching walks each list in link order and checks jump range.
+
 Important lowering rules include:
 
 - calls occupy one contiguous callable, argument, and result window;
@@ -176,11 +180,16 @@ activation records the function, register base, result destination, program
 counter, frame extent, and result policy. Register windows are ranges in that
 stack rather than separately allocated Go slices.
 
-Ordinary Lua calls are iterative. Fixed-arity Lua calls and fixed-result
-returns commit an activation and jump to a shared executor reload point.
-Varargs, open result counts, stack growth, metamethod calls, native calls,
-yielding, and resource failures use checked paths around the same activation
-and result-placement code.
+Ordinary Lua calls are iterative. A fixed-arity Lua callee can enter directly
+when the verified call fits the reserved stacks. If the preceding instruction
+supplies the arguments, the executor reads their count from the stack top.
+Arguments extending above the live frames require the checked path to clear
+dead slots. Vararg callees and stack growth also use the checked path.
+
+When a caller requests all results and the return instruction supplies a
+known count, the executor sets the stack top just past the results. Pending
+continuations, context checks and scheduled collection still go through the
+driver for these returns.
 
 Tail calls replace the current activation after closing its open upvalues.
 Returns close upvalues before moving results and clear dead stack roots.
@@ -191,7 +200,7 @@ Lua-to-Lua calls do not recurse through Go.
 Execution is split between one instruction switch and a checked driver. The
 switch keeps the current prototype, register base, program counter, constants,
 upvalues, and stack in local variables. Instructions that require metamethod
-dispatch, string coercion, stack replacement, open call shapes, or other cold
+dispatch, string coercion, stack replacement, or other cold
 semantic work publish their state and return to the driver. The driver
 completes that work and re-enters the same switch. Table growth and other raw
 object operations may allocate without replacing the execution stack.
