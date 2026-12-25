@@ -81,10 +81,10 @@ callbacks, tables, errors, cancellation, coroutines, and lifecycle.
 
 ## Performance
 
-Timings are medians from 15 runs on an AMD Ryzen 9 9950X3D under
-Linux/amd64, using Go 1.27.4. The
-[measurement report](benchmarks/results/2026-12-05-linux-amd64-sendai/)
-records revisions, build settings, and confidence intervals. Lower is better.
+Timings are medians from 15 rounds on an Apple M6 Mac mini running
+Go 1.27.4 on macOS (arm64). The
+[measurement report](benchmarks/results/2026-12-25-darwin-arm64-mini/)
+records runtime versions, inputs, and confidence intervals. Lower is better.
 
 ### Are We Fast Yet
 
@@ -94,19 +94,19 @@ small objects, strings, and arrays.
 
 | Program | Lunar | GopherLua | go-lua |
 | --- | ---: | ---: | ---: |
-| Richards | **243.6 ms** | 766.9 ms | 978.7 ms |
-| DeltaBlue | **52.04 ms** | 142.20 ms | 6,060.3 ms |
-| Json | **285.1 ms** | 753.3 ms | 872.4 ms |
-| CD | **1,076 ms** | 2,610 ms | 3,359 ms |
-| Bounce | **227.4 ms** | 1,008.0 ms | 1,334.2 ms |
-| List | **247.6 ms** | 511.4 ms | 562.9 ms |
-| Mandelbrot | **181.9 ms** | 962.4 ms | 1,008.2 ms |
-| NBody | **484.3 ms** | 2,601.1 ms | 3,474.7 ms |
-| Permute | **238.3 ms** | 634.6 ms | 670.3 ms |
-| Queens | **235.9 ms** | 524.5 ms | 707.9 ms |
-| Sieve | **263.7 ms** | 876.1 ms | 893.7 ms |
-| Storage | **243.9 ms** | 1,239.6 ms | 1,363.2 ms |
-| Towers | **360.4 ms** | 813.7 ms | 1,179.9 ms |
+| Richards | **191.6 ms** | 683.5 ms | 846.0 ms |
+| DeltaBlue | **41.24 ms** | 105.9 ms | 4,942.4 ms |
+| JSON | **229.7 ms** | 636.6 ms | 725.0 ms |
+| CD | **815.8 ms** | 2,185.7 ms | 2,502.4 ms |
+| Bounce | **192.9 ms** | 1,045.6 ms | 1,135.0 ms |
+| List | **170.0 ms** | 439.9 ms | 484.7 ms |
+| Mandelbrot | **216.3 ms** | 765.1 ms | 945.9 ms |
+| NBody | **438.1 ms** | 2,261.9 ms | 2,827.4 ms |
+| Permute | **192.4 ms** | 521.0 ms | 680.0 ms |
+| Queens | **196.1 ms** | 445.9 ms | 581.8 ms |
+| Sieve | **187.4 ms** | 712.3 ms | 806.4 ms |
+| Storage | **202.9 ms** | 1,155.7 ms | 1,156.3 ms |
+| Towers | **288.2 ms** | 657.4 ms | 1,000.5 ms |
 
 ### Benchmarks Game
 
@@ -115,14 +115,15 @@ for interpreters.
 
 | Program | Lunar | GopherLua | go-lua |
 | --- | ---: | ---: | ---: |
-| binary-trees | **107.8 ms** | 154.0 ms | 159.4 ms |
-| fannkuch-redux | **13.45 ms** | 29.44 ms | 33.12 ms |
-| n-body | **27.45 ms** | 160.81 ms | 174.40 ms |
-| spectral-norm | **33.38 ms** | 144.92 ms | 129.17 ms |
+| binary-trees | **85.00 ms** | 128.6 ms | 125.2 ms |
+| fannkuch-redux | **8.79 ms** | 23.95 ms | 26.85 ms |
+| n-body | **24.80 ms** | 142.0 ms | 143.2 ms |
+| spectral-norm | **31.37 ms** | 119.8 ms | 105.5 ms |
 
 ### Retained memory
 
-Live heap added after loading data and collecting garbage
+These figures come from a separate Linux/amd64 run on a Ryzen 7 4800U.
+They measure live heap added after loading data and collecting garbage
 ([report](benchmarks/results/2026-09-25-linux-amd64-memory/)).
 
 | Workload | Lunar | GopherLua | Ratio |

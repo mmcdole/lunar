@@ -1,5 +1,12 @@
 # Performance investigations
 
+The [December 2026 investigation](results/2026-12-25-darwin-arm64-vm/)
+measures direct calls with open arguments or results, tail calls, array
+access and compiler jump lists. It also records why table coallocation
+and heap scratch sizing stayed experimental.
+
+## September 2026 priorities
+
 Started 2026-09-08 from main `99aacff48447e29a85a043d0b257e3cca12315b8`,
 after the dynamic table-access improvement. Prioritize changes that shorten
 ordinary Lua execution across complete programs. Instruction counts identify

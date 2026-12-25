@@ -19,9 +19,11 @@ measurements; they do not imply that a result describes the current runtime.
 | [2026-09-08, numeric operands](2026-09-08-linux-amd64-numeric-operands/) | Parked arithmetic prototype; program/control pilots and CBOR evidence |
 | [2026-09-25, Ryzen 7 4800U](2026-09-25-linux-amd64-hosaka/) | README tables after the dispatch, call and table-lookup changes |
 | [2026-09-25, Are We Fast Yet](2026-09-25-linux-amd64-are-we-fast-yet/) | Are We Fast Yet suite with PUC comparison |
-| [2026-09-25, retained memory](2026-09-25-linux-amd64-memory/) | CBOR graph and table-shape memory on the README machine |
+| [2026-09-25, retained memory](2026-09-25-linux-amd64-memory/) | CBOR graph and table-shape memory on the Ryzen 7 4800U |
 | [2026-09-26, interpreter](2026-09-26-linux-amd64-interpreter/) | README tables after the direct-call, index-chain, scalar-slot and dispatch changes |
 | [2026-12-05, Ryzen 9 9950X3D](2026-12-05-linux-amd64-sendai/) | README tables after the audit cleanup, seeded hashing, and boundary/closure optimizations |
+| [2026-12-25, Apple M6](2026-12-25-darwin-arm64-vm/) | Lua call windows, array access and compiler jump lists across two Go versions and alternate builds |
+| [2026-12-25, Mac mini](2026-12-25-darwin-arm64-mini/) | README timing tables for Lunar, GopherLua and go-lua |
 
 The [benchmark protocol](../README.md) describes collection, analysis and the
 summary-only publication policy. Workloads, fixtures and reusable tools live in
