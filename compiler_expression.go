@@ -172,17 +172,11 @@ func (parser *sourceParser) parseSubexpression(
 		}
 
 		if operation == binaryAnd || operation == binaryOr {
-			if operation == binaryAnd {
-				syntaxError = parser.fallThroughIfTrue(
-					&left,
-					operator.line,
-				)
-			} else {
-				syntaxError = parser.fallThroughIfFalse(
-					&left,
-					operator.line,
-				)
-			}
+			syntaxError = parser.fallThroughOn(
+				&left,
+				operation == binaryAnd,
+				operator.line,
+			)
 			if syntaxError != nil {
 				return compiledExpression{}, syntaxError
 			}
