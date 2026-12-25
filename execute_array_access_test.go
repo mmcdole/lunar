@@ -152,3 +152,27 @@ func runArrayAccessSource(t *testing.T, source string) (*State, []Value) {
 	}
 	return state, results
 }
+
+func TestExecutorArrayWritesPreserveMetamethodAbsence(t *testing.T) {
+	_, results := runArrayAccessSource(t, `
+local mt = {1, 2}
+local t = setmetatable({}, mt)
+local missing = t.field
+mt[1] = -1 * 0
+mt[2] = nil
+return mt, missing, 1 / mt[1] == -1 / 0
+`)
+	assertTestValues(t, results[1:], Nil(), Bool(true))
+	mt, ok := results[0].AsTable()
+	if !ok {
+		t.Fatal("first result is not a table")
+	}
+	table := mt.runtimeObject()
+	if table.absentMetamethods&metaIndex.bit() == 0 {
+		t.Fatal("array assignment invalidated cached __index absence")
+	}
+	if table.arrayUsed != 1 {
+		t.Fatalf("array occupancy = %d, want 1", table.arrayUsed)
+	}
+	assertTableLaneInvariant(t, table)
+}

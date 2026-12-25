@@ -104,6 +104,19 @@ func executeRawTableGet(
 		return code
 	}
 	table := (*tableObject)(target.ref)
+	// Only exact indices into live elements bypass __index. All other
+	// keys retain the ordinary lookup and metamethod path.
+	if key.isNumber() {
+		number := math.Float64frombits(key.bits)
+		index := int(number)
+		if uint(index-1) < uint(table.array.len()) && float64(index) == number {
+			current := table.array.at(index - 1)
+			if !current.isNil() {
+				writeSlot(registerAt(registers, base+code.a()), *current)
+				return tableInstructionHandled
+			}
+		}
+	}
 	result, found := table.rawSlot(key)
 	if !found {
 		if table.metatable == nil ||
@@ -279,9 +292,17 @@ func executeRawTableSet(
 		index = int(number)
 		exact := float64(index) == number
 		if exact && uint(index-1) < uint(table.array.len()) {
+			// A live array element bypasses __newindex. Integer keys
+			// cannot change the absence of a string metamethod.
+			current := table.array.at(index - 1)
+			if !current.isNil() {
+				writeSlot(current, value)
+				if value.isNil() {
+					table.arrayUsed--
+				}
+				return tableInstructionHandled
+			}
 			arrayKey = true
-			location = tableLocation{index: index - 1, lane: tableArrayLane}
-			found = !table.array.at(index - 1).isNil()
 			goto resolved
 		}
 		if math.IsNaN(number) {
