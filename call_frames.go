@@ -153,6 +153,23 @@ func (thread *threadObject) replaceFunctionCall(
 	}
 	index := len(thread.frames) - 1
 	current := thread.frames[index]
+	// TAILCALL reuses the original result window. Moving the verified
+	// argument window down cannot extend the stack, so only the new
+	// register window can require growth for a fixed-arity Lua callee.
+	prototype := function.prototype
+	if prototype != nil && prototype.varargFlags&varargIsVararg == 0 {
+		base := int(current.resultBase) + 1
+		frameEnd := base + int(prototype.registers)
+		if frameEnd >= base && frameEnd <= len(thread.values) {
+			thread.commitTailCall(function, callBase, callLayout{
+				base:          base,
+				resultBase:    int(current.resultBase),
+				frameEnd:      frameEnd,
+				argumentCount: argumentCount,
+			}, thread.liveValueExtent())
+			return nil
+		}
+	}
 	layout, resourceError := thread.planFunctionCall(
 		function,
 		callBase,
@@ -169,7 +186,6 @@ func (thread *threadObject) replaceFunctionCall(
 	thread.commitTailCall(
 		function,
 		callBase,
-		argumentCount,
 		layout,
 		oldExtent,
 	)
@@ -218,7 +234,6 @@ func (thread *threadObject) replaceFunctionMetamethodCall(
 	thread.commitTailCall(
 		function,
 		layout.resultBase,
-		argumentCount+1,
 		layout,
 		oldExtent,
 	)
@@ -228,7 +243,6 @@ func (thread *threadObject) replaceFunctionMetamethodCall(
 func (thread *threadObject) commitTailCall(
 	function *functionObject,
 	callBase int,
-	argumentCount int,
 	layout callLayout,
 	oldExtent int,
 ) {
@@ -236,7 +250,7 @@ func (thread *threadObject) commitTailCall(
 	current := thread.frames[index]
 	thread.closeUpvalues(int(current.base))
 
-	valueCount := argumentCount + 1
+	valueCount := layout.argumentCount + 1
 	copy(
 		thread.values[layout.resultBase:layout.resultBase+valueCount],
 		thread.values[callBase:callBase+valueCount],

@@ -711,12 +711,16 @@ func TestLuaCallLimitFailuresAreAtomic(t *testing.T) {
 		}
 	})
 
-	for _, metamethod := range []bool{false, true} {
-		name := "tail values"
-		if metamethod {
-			name = "tail metamethod values"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		varargFlags int
+		metamethod  bool
+	}{
+		{name: "fixed tail values"},
+		{name: "vararg tail values", varargFlags: varargIsVararg},
+		{name: "tail metamethod values", varargFlags: varargIsVararg, metamethod: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			state, err := New(Options{MaxValues: 8, MaxFrames: 1})
 			if err != nil {
 				t.Fatal(err)
@@ -729,7 +733,7 @@ func TestLuaCallLimitFailuresAreAtomic(t *testing.T) {
 				state,
 				0,
 				8,
-				varargIsVararg,
+				test.varargFlags,
 				0,
 			)
 			setTestCall(thread, 0, current)
@@ -739,7 +743,7 @@ func TestLuaCallLimitFailuresAreAtomic(t *testing.T) {
 			frame := thread.frames[0]
 			callBase := int(frame.base) + 1
 			thread.values[callBase] = slotFromFunctionObject(tooLarge)
-			if metamethod {
+			if test.metamethod {
 				thread.values[callBase] = numberSlot(7)
 			}
 			captured := thread.captureUpvalue(int(frame.base))
@@ -748,7 +752,7 @@ func TestLuaCallLimitFailuresAreAtomic(t *testing.T) {
 			beforeTop := thread.top
 
 			var callErr *Error
-			if metamethod {
+			if test.metamethod {
 				callErr = thread.replaceFunctionMetamethodCall(tooLarge, callBase, 0)
 			} else {
 				callErr = thread.replaceFunctionCall(tooLarge, callBase, 0)
