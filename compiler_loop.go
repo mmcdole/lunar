@@ -418,7 +418,6 @@ func (parser *sourceParser) parseGenericFor(
 	if syntaxError != nil {
 		return token{}, syntaxError
 	}
-	defer parser.releaseExpressionList(values)
 	base, syntaxError := parser.adjustExpressionList(values, 3, line)
 	if syntaxError != nil {
 		return token{}, syntaxError

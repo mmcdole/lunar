@@ -317,6 +317,19 @@ func TestFixedLuaCallFastMissIsAtomic(t *testing.T) {
 		return state, thread, callee, callBase, makeABC(opCall, 1, 1, 1)
 	}
 
+	t.Run("open arguments beyond live frames", func(t *testing.T) {
+		state, thread, _, _, _ := stage(t, Options{}, 2)
+		defer state.Close()
+		thread.reserveValues(thread.frameExtent + 1)
+		thread.top = thread.frameExtent + 1
+		thread.values[thread.top-1] = slotFromValue(state.String("surplus"))
+		before := takeSnapshot(thread)
+		if thread.tryEnterFixedLuaCall(int(thread.frames[0].base), makeABC(opCall, 1, 0, 2)) {
+			t.Fatal("open arguments unexpectedly entered with a dead suffix to clear")
+		}
+		assertUnchanged(t, thread, before)
+	})
+
 	t.Run("value capacity", func(t *testing.T) {
 		state, thread, callee, callBase, code := stage(
 			t,
@@ -431,8 +444,37 @@ func TestFixedLuaCallMatchesCheckedCallLayout(t *testing.T) {
 		parameters      int
 		calleeRegisters int
 		argumentCount   int
+		openArguments   bool
 		wantedResults   int
 	}{
+		{
+			name:            "open arguments with missing parameter",
+			callerRegisters: 8,
+			callRegister:    2,
+			parameters:      2,
+			calleeRegisters: 3,
+			argumentCount:   1,
+			openArguments:   true,
+			wantedResults:   1,
+		},
+		{
+			name:            "open results",
+			callerRegisters: 6,
+			callRegister:    1,
+			parameters:      1,
+			calleeRegisters: 7,
+			argumentCount:   1,
+			wantedResults:   allResults,
+		},
+		{
+			name:            "empty open arguments and open results",
+			callerRegisters: 6,
+			callRegister:    1,
+			parameters:      1,
+			calleeRegisters: 2,
+			openArguments:   true,
+			wantedResults:   allResults,
+		},
 		{
 			name:            "missing arguments and padded results",
 			callerRegisters: 8,
@@ -515,15 +557,22 @@ func TestFixedLuaCallMatchesCheckedCallLayout(t *testing.T) {
 						Number(float64(index + 1)),
 					)
 				}
+				if test.openArguments {
+					thread.top = callBase + 1 + test.argumentCount
+				}
 				return thread, callBase
 			}
 
 			fast, fastCallBase := stage()
 			checked, checkedCallBase := stage()
+			argumentField := test.argumentCount + 1
+			if test.openArguments {
+				argumentField = 0
+			}
 			code := makeABC(
 				opCall,
 				test.callRegister,
-				test.argumentCount+1,
+				argumentField,
 				test.wantedResults+1,
 			)
 			if !fast.tryEnterFixedLuaCall(
@@ -576,6 +625,15 @@ func TestFixedLuaReturnMatchesCheckedReturn(t *testing.T) {
 		wantedResults int
 		references    bool
 	}{
+		{
+			name:          "open results beyond caller registers",
+			resultCount:   5,
+			wantedResults: allResults,
+		},
+		{
+			name:          "empty open results",
+			wantedResults: allResults,
+		},
 		{
 			name:          "no results",
 			resultCount:   0,
@@ -657,7 +715,22 @@ func TestFixedLuaReturnMatchesCheckedReturn(t *testing.T) {
 				test.resultCount+1,
 				0,
 			)
-			if !fast.tryCompleteFixedLuaReturn(len(fast.frames)-1, code) {
+			depth := len(fast.frames) - 1
+			if test.wantedResults == allResults {
+				fast.contextBudget = 2
+				if fast.tryCompleteFixedLuaReturn(depth, code) || fast.contextBudget != 2 {
+					t.Fatal("open return bypassed a context poll")
+				}
+				fast.contextBudget = 0
+				state.runtime.collection.runnable = true
+				completed := fast.tryCompleteFixedLuaReturn(depth, code)
+				state.runtime.collection.runnable = false
+				if completed {
+					t.Fatal("open return bypassed pending collection")
+				}
+				assertTestThreadStateEqual(t, fast, checked)
+			}
+			if !fast.tryCompleteFixedLuaReturn(depth, code) {
 				t.Fatal("fixed return did not use the fast completion")
 			}
 			checked.finishLuaCall(checkedFirst, test.resultCount)
@@ -686,6 +759,33 @@ func TestFixedLuaReturnMatchesCheckedReturn(t *testing.T) {
 					secondReference.Value(),
 				)
 			}
+		})
+	}
+}
+
+func BenchmarkExecutorOpenCalls(b *testing.B) {
+	const iterations = 1000
+	for _, test := range []struct{ name, source string }{
+		{"one", `
+local function id(x) return x end
+function benchmark_kernel(n)
+	local x = 17
+	for i = 1, n do x = id(id(x)) end
+	return x
+end`},
+		{"four", `
+local function expand(x) return x, 2, 3, 4 end
+local function first(x, y, z, w) return x end
+function benchmark_kernel(n)
+	local x = 17
+	for i = 1, n do x = first(expand(x)) end
+	return x
+end`},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			benchmarkExecutorSource(
+				b, "@open.lua", test.source, iterations, "iterations/op", Number(iterations),
+			)
 		})
 	}
 }

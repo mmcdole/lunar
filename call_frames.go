@@ -1,9 +1,6 @@
 package lua
 
-import (
-	"math"
-	"unsafe"
-)
+import "math"
 
 const (
 	allResults      = -1
@@ -153,6 +150,23 @@ func (thread *threadObject) replaceFunctionCall(
 	}
 	index := len(thread.frames) - 1
 	current := thread.frames[index]
+	// TAILCALL reuses the original result window. Moving the verified
+	// argument window down cannot extend the stack, so only the new
+	// register window can require growth for a fixed-arity Lua callee.
+	prototype := function.prototype
+	if prototype != nil && prototype.varargFlags&varargIsVararg == 0 {
+		base := int(current.resultBase) + 1
+		frameEnd := base + int(prototype.registers)
+		if frameEnd >= base && frameEnd <= len(thread.values) {
+			thread.commitTailCall(function, callBase, callLayout{
+				base:          base,
+				resultBase:    int(current.resultBase),
+				frameEnd:      frameEnd,
+				argumentCount: argumentCount,
+			}, thread.liveValueExtent())
+			return nil
+		}
+	}
 	layout, resourceError := thread.planFunctionCall(
 		function,
 		callBase,
@@ -169,7 +183,6 @@ func (thread *threadObject) replaceFunctionCall(
 	thread.commitTailCall(
 		function,
 		callBase,
-		argumentCount,
 		layout,
 		oldExtent,
 	)
@@ -218,7 +231,6 @@ func (thread *threadObject) replaceFunctionMetamethodCall(
 	thread.commitTailCall(
 		function,
 		layout.resultBase,
-		argumentCount+1,
 		layout,
 		oldExtent,
 	)
@@ -228,7 +240,6 @@ func (thread *threadObject) replaceFunctionMetamethodCall(
 func (thread *threadObject) commitTailCall(
 	function *functionObject,
 	callBase int,
-	argumentCount int,
 	layout callLayout,
 	oldExtent int,
 ) {
@@ -236,7 +247,7 @@ func (thread *threadObject) commitTailCall(
 	current := thread.frames[index]
 	thread.closeUpvalues(int(current.base))
 
-	valueCount := argumentCount + 1
+	valueCount := layout.argumentCount + 1
 	copy(
 		thread.values[layout.resultBase:layout.resultBase+valueCount],
 		thread.values[callBase:callBase+valueCount],
@@ -590,130 +601,6 @@ func (thread *threadObject) makeLegacyArgTable(
 		slot{bits: math.Float64bits(float64(extraCount))},
 	)
 	return slotFromTableObject(table)
-}
-
-func (thread *threadObject) reserveValues(required int) {
-	limit := thread.valueLimit()
-	if required < 0 || required > limit {
-		panic("lua: invalid value stack reservation")
-	}
-	if required <= len(thread.values) {
-		return
-	}
-	if required <= cap(thread.values) {
-		thread.values = thread.values[:required]
-		return
-	}
-
-	capacity := cap(thread.values)
-	if capacity < 16 {
-		capacity = 16
-	}
-	if capacity > limit {
-		capacity = limit
-	}
-	for capacity < required {
-		growth := capacity / 2
-		if growth == 0 {
-			growth = 1
-		}
-		if capacity > limit-growth {
-			capacity = limit
-			break
-		}
-		capacity += growth
-	}
-	if capacity < required {
-		capacity = required
-	}
-	previousCapacity := cap(thread.values)
-	grown := make([]slot, required, capacity)
-	copy(grown, thread.values)
-	thread.values = grown
-	thread.owner.collection.chargeCapacityGrowth(
-		previousCapacity,
-		cap(thread.values),
-		uint64(unsafe.Sizeof(slot{})),
-	)
-	for upvalue := thread.openUpvalues; upvalue != nil; upvalue = upvalue.next {
-		upvalue.cell = &thread.values[upvalue.stackIndex()]
-	}
-}
-
-func (thread *threadObject) reserveFrames(required int) {
-	limit := thread.frameLimit()
-	if required < 0 || required > limit {
-		panic("lua: invalid call frame reservation")
-	}
-	if required <= cap(thread.frames) {
-		return
-	}
-
-	capacity := cap(thread.frames)
-	if capacity < 8 {
-		capacity = 8
-	}
-	if capacity > limit {
-		capacity = limit
-	}
-	for capacity < required {
-		growth := capacity / 2
-		if growth == 0 {
-			growth = 1
-		}
-		if capacity > limit-growth {
-			capacity = limit
-			break
-		}
-		capacity += growth
-	}
-	if capacity < required {
-		capacity = required
-	}
-	previousCapacity := cap(thread.frames)
-	grown := make([]activation, len(thread.frames), capacity)
-	copy(grown, thread.frames)
-	thread.frames = grown
-	thread.owner.collection.chargeCapacityGrowth(
-		previousCapacity,
-		cap(thread.frames),
-		uint64(unsafe.Sizeof(activation{})),
-	)
-}
-
-// fillNil stores nil into a register range. Frames are short and their slots
-// usually hold scalars already, so plain stores beat testing each old value;
-// a write barrier runs only while the Go collector is marking.
-func (thread *threadObject) fillNil(from, to int) {
-	for index := from; index < to; index++ {
-		thread.values[index] = slot{bits: nilSlotBits}
-	}
-}
-
-func (thread *threadObject) clearInactive(from, to int) {
-	if from < 0 {
-		from = 0
-	}
-	if to > len(thread.values) {
-		to = len(thread.values)
-	}
-	for index := from; index < to; index++ {
-		thread.values[index] = slot{}
-	}
-}
-
-func (thread *threadObject) liveValueExtent() int {
-	if thread.frameExtent > thread.top {
-		return thread.frameExtent
-	}
-	return thread.top
-}
-
-func (thread *threadObject) clearDeadSuffix(previousExtent int) {
-	liveExtent := thread.liveValueExtent()
-	if liveExtent < previousExtent {
-		thread.clearInactive(liveExtent, previousExtent)
-	}
 }
 
 func saturatedIncrement(value uint32) uint32 {

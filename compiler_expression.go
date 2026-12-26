@@ -28,63 +28,46 @@ type compiledExpression struct {
 	constant   slot
 	trueExits  jumpList
 	falseExits jumpList
-	kind       expressionKind
 	info       int
 	aux        int
 	ownedBase  int
 	line       uint32
+	kind       expressionKind
 	assignable bool
 }
 
+// Only the last expression can expand to multiple results. Each earlier
+// expression already occupies one register starting at registerBase.
 type expressionList struct {
-	valueBase    int
-	valueCount   int
 	registerBase int
+	valueCount   int
+	last         compiledExpression
 }
 
-func (parser *sourceParser) parseExpressionList() (
-	list expressionList,
-	syntaxError *Error,
-) {
-	list.valueBase = len(parser.values)
-	list.registerBase = parser.function.registerTop
-	defer func() {
-		if syntaxError != nil {
-			parser.values = parser.values[:list.valueBase]
-		}
-	}()
-
+func (parser *sourceParser) parseExpressionList() (expressionList, *Error) {
+	list := expressionList{registerBase: parser.function.registerTop}
 	for {
-		value, expressionError := parser.parseExpression()
-		if expressionError != nil {
-			return list, expressionError
+		value, syntaxError := parser.parseExpression()
+		if syntaxError != nil {
+			return list, syntaxError
 		}
-		more := parser.current.kind == ','
-		if more {
-			if _, expressionError = parser.expressionToTemporary(
-				&value,
-				value.line,
-			); expressionError != nil {
-				return list, expressionError
-			}
-		}
-		parser.values = append(parser.values, value)
 		list.valueCount++
-		if !more {
+		if parser.current.kind != ',' {
+			list.last = value
 			return list, nil
 		}
-		if expressionError = parser.advance(); expressionError != nil {
-			return list, expressionError
+
+		register, syntaxError := parser.expressionToTemporary(&value, value.line)
+		if syntaxError != nil {
+			return list, syntaxError
+		}
+		if register != list.registerBase+list.valueCount-1 {
+			panic("lua: compiler lost expression-list register order")
+		}
+		if syntaxError = parser.advance(); syntaxError != nil {
+			return list, syntaxError
 		}
 	}
-}
-
-func (parser *sourceParser) releaseExpressionList(list expressionList) {
-	if list.valueBase < 0 ||
-		list.valueBase+list.valueCount != len(parser.values) {
-		panic("lua: compiler expression-list stack is unbalanced")
-	}
-	parser.values = parser.values[:list.valueBase]
 }
 
 type binaryOperator uint8
@@ -172,17 +155,11 @@ func (parser *sourceParser) parseSubexpression(
 		}
 
 		if operation == binaryAnd || operation == binaryOr {
-			if operation == binaryAnd {
-				syntaxError = parser.fallThroughIfTrue(
-					&left,
-					operator.line,
-				)
-			} else {
-				syntaxError = parser.fallThroughIfFalse(
-					&left,
-					operator.line,
-				)
-			}
+			syntaxError = parser.fallThroughOn(
+				&left,
+				operation == binaryAnd,
+				operator.line,
+			)
 			if syntaxError != nil {
 				return compiledExpression{}, syntaxError
 			}

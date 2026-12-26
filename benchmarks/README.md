@@ -1,11 +1,12 @@
 # Runtime comparisons
 
-This module compares Lunar, GopherLua, and Shopify go-lua with three separate
-benchmark groups:
+This module compares Lunar, GopherLua, and Shopify go-lua across four
+benchmark groups.
 
 | Benchmark | Timed work |
 | --- | --- |
-| `BenchmarkPrograms` | Four established Lua programs, invoked once from Go |
+| `BenchmarkAWFY` | Thirteen Are We Fast Yet programs, including their Lua verification loops |
+| `BenchmarkPrograms` | Four Benchmarks Game programs, invoked once from Go |
 | `BenchmarkInterpreter` | Numeric loops, Lua calls, table access, and string construction inside Lua |
 | `BenchmarkEmbedding` | Go-to-Lua calls, Lua-to-Go callbacks, string conversion, and new or reused host-built tables |
 
@@ -63,11 +64,11 @@ cover different execution paths and can still differ in allocation traffic.
 Small time differences on one machine are reported as near parity rather than
 as a general runtime ranking.
 
-The four program sources, local input sizes, output oracles, exact upstream
-commit, file hashes, and license are recorded in
-[`PROGRAMS.md`](PROGRAMS.md). The local inputs are scaled for Go interpreters;
-the resulting numbers are not official Computer Language Benchmarks Game
-scores.
+[`PROGRAMS.md`](PROGRAMS.md) describes the Are We Fast Yet sources and
+verification. [`program_compare_test.go`](program_compare_test.go) records
+source links, hashes, inputs and expected outputs for the four Benchmarks
+Game programs. These use local inputs scaled for Go interpreters and do
+not produce official Computer Language Benchmarks Game scores.
 
 ## Collecting samples
 
@@ -112,6 +113,11 @@ and pairwise significance:
 
 ```sh
 BENCHSTAT=golang.org/x/perf/cmd/benchstat@v0.0.0-20260709024250-82a0b07e230d
+
+go run "$BENCHSTAT" \
+  -filter '.name:AWFY' \
+  -row /program -col '/runtime@(lunar gopherlua golua)' \
+  /tmp/lunar-benchmarks.txt
 
 go run "$BENCHSTAT" \
   -filter '.name:Programs' \

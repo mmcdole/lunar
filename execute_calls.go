@@ -1,12 +1,14 @@
 package lua
 
-// tryEnterFixedLuaCall enters the common direct fixed Lua call without
+// tryEnterFixedLuaCall enters a direct fixed-arity Lua callee without
 // repeating public-boundary validation or growing either execution stack.
 // False leaves the execution stacks unchanged so the checked path can grow
 // them or report a configured resource failure.
 //
 // Verified fixed argument and result windows already fit the caller's live
-// frame, so only the callee frame end can extend the value stack. The reserve
+// frame. Open arguments use top and fall back when they would require
+// clearing dead slots above the live frames. Open results (C == 0) reserve
+// no slots up front and C - 1 already encodes allResults. The reserve
 // helpers bound backing capacities by the immutable resource limits; a
 // capacity hit therefore also proves those limits. Entry cannot lower the
 // live extent and consequently has no dead suffix to clear.
@@ -18,9 +20,6 @@ func (thread *threadObject) tryEnterFixedLuaCall(
 ) bool {
 	argumentField := code.b()
 	resultField := code.c()
-	if argumentField == 0 || resultField == 0 {
-		return false
-	}
 	callBase := callerBase + code.a()
 	callable := thread.values[callBase]
 	if callable.ref == nil || callable.bits != uint64(FunctionKind) {
@@ -28,6 +27,12 @@ func (thread *threadObject) tryEnterFixedLuaCall(
 	}
 	function := functionObjectFromSlot(callable)
 	argumentCount := argumentField - 1
+	if argumentField == 0 {
+		if thread.top <= callBase || thread.top > thread.frameExtent {
+			return false
+		}
+		argumentCount = thread.top - callBase - 1
+	}
 	wantedResults := resultField - 1
 	prototype := function.prototype
 	if prototype.varargFlags&varargIsVararg != 0 ||
@@ -115,7 +120,7 @@ func (thread *threadObject) tryEnterFixedNativeCall(
 	return true
 }
 
-// tryCompleteFixedLuaReturn completes the common fixed-result nested return.
+// tryCompleteFixedLuaReturn handles a nested RETURN with a known result count.
 // The executor supplies a postDepth above its stop depth, which proves that a
 // caller exists. False leaves the current activation unchanged for the
 // checked executor path.
@@ -128,13 +133,23 @@ func (thread *threadObject) tryCompleteFixedLuaReturn(
 	if code.b() == 0 {
 		return false
 	}
-	frame := thread.frames[postDepth]
-	if frame.wantedResults == allResults {
-		return false
-	}
 	if count := len(thread.continuations); count != 0 &&
 		int(thread.continuations[count-1].frameDepth) == postDepth {
 		return false
+	}
+	frame := thread.frames[postDepth]
+	outputCount := int(frame.wantedResults)
+	var newTop int
+	if outputCount == allResults {
+		// Keep the checked path's collection and context safe points.
+		if thread.owner.collection.runnable || thread.contextBudget != 0 {
+			return false
+		}
+		outputCount = code.b() - 1
+		newTop = int(frame.resultBase) + outputCount
+	} else {
+		caller := thread.frames[postDepth-1]
+		newTop = int(caller.base) + int(caller.function.prototype.registers)
 	}
 	if budget := thread.contextBudget; budget != 0 {
 		if budget == 1 {
@@ -142,12 +157,11 @@ func (thread *threadObject) tryCompleteFixedLuaReturn(
 		}
 		thread.contextBudget = budget - 1
 	}
-	caller := thread.frames[postDepth-1]
 	thread.completeLuaReturn(
 		int(frame.base)+code.a(),
 		code.b()-1,
-		int(frame.wantedResults),
-		int(caller.base)+int(caller.function.prototype.registers),
+		outputCount,
+		newTop,
 	)
 	return true
 }

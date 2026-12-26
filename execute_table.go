@@ -104,6 +104,19 @@ func executeRawTableGet(
 		return code
 	}
 	table := (*tableObject)(target.ref)
+	// Only exact indices into live elements bypass __index. All other
+	// keys retain the ordinary lookup and metamethod path.
+	if key.isNumber() {
+		number := math.Float64frombits(key.bits)
+		index := int(number)
+		if uint(index-1) < uint(table.array.len()) && float64(index) == number {
+			current := table.array.at(index - 1)
+			if !current.isNil() {
+				writeSlot(registerAt(registers, base+code.a()), *current)
+				return tableInstructionHandled
+			}
+		}
+	}
 	result, found := table.rawSlot(key)
 	if !found {
 		if table.metatable == nil ||
@@ -269,8 +282,6 @@ func executeRawTableSet(
 	var index int
 	var arrayKey bool
 	var hash uint32
-	var location tableLocation
-	var found bool
 	switch key.kind() {
 	case NilKind:
 		return code
@@ -279,10 +290,18 @@ func executeRawTableSet(
 		index = int(number)
 		exact := float64(index) == number
 		if exact && uint(index-1) < uint(table.array.len()) {
+			// A live array element bypasses __newindex. Integer keys
+			// cannot change the absence of a string metamethod.
+			current := table.array.at(index - 1)
+			if !current.isNil() {
+				writeSlot(current, value)
+				if value.isNil() {
+					table.arrayUsed--
+				}
+				return tableInstructionHandled
+			}
 			arrayKey = true
-			location = tableLocation{index: index - 1, lane: tableArrayLane}
-			found = !table.array.at(index - 1).isNil()
-			goto resolved
+			goto missing
 		}
 		if math.IsNaN(number) {
 			return code
@@ -293,37 +312,30 @@ func executeRawTableSet(
 		// Preserve positiveIntegerIndex's insertion classification without
 		// repeating the conversion after an allocated-array miss.
 		arrayKey = exact && index > 0 && number <= 1<<53
-		if !arrayKey {
-			hash = hashNumber(number)
+		if arrayKey && table.store.integerKeys == 0 {
+			goto missing
 		}
+		hash = hashNumber(number)
 	case StringKind:
 		hash = uint32(stringSlotHash(key))
 	default:
 		hash = hashReference(key)
 	}
-	_, location, found = table.resolveNormalizedSlot(
-		normalized,
-		index,
-		arrayKey,
-		hash,
-	)
+	// The array case was resolved above. Only a record can remain.
+	if i, ok := table.store.find(normalized, hash); ok {
+		table.replaceResolvedSlot(
+			tableLocation{index: i, lane: tableHashLane},
+			value,
+		)
+		return tableInstructionHandled
+	}
 
-resolved:
-	if !found {
-		if table.metatable == nil ||
-			table.metatable.absentMetamethods&metaNewIndex.bit() != 0 {
-			table.rawSetNormalizedSlot(
-				normalized,
-				index,
-				arrayKey,
-				hash,
-				value,
-			)
-			return tableInstructionHandled
-		}
+missing:
+	if table.metatable != nil &&
+		table.metatable.absentMetamethods&metaNewIndex.bit() == 0 {
 		return code.withOpcode(rawTableMissOpcode(code.opcode()))
 	}
-	table.replaceResolvedSlot(location, value)
+	table.rawSetNormalizedSlot(normalized, index, arrayKey, hash, value)
 	return tableInstructionHandled
 }
 

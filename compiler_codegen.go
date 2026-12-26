@@ -12,21 +12,8 @@ func (parser *sourceParser) adjustExpressionList(
 	}
 	emitter := parser.function
 	base := list.registerBase
-	values := parser.values[list.valueBase : list.valueBase+list.valueCount]
-
-	for index := 0; index+1 < len(values); index++ {
-		if syntaxError := parser.writeExpression(
-			&values[index],
-			base+index,
-			values[index].line,
-		); syntaxError != nil {
-			return 0, syntaxError
-		}
-	}
-
-	lastIndex := len(values) - 1
-	last := &values[lastIndex]
-	fixed := lastIndex
+	last := &list.last
+	fixed := list.valueCount - 1
 	switch {
 	case canExpandResults(*last) && last.kind == expressionCall:
 		results := wanted - fixed
@@ -77,7 +64,7 @@ func (parser *sourceParser) adjustExpressionList(
 		if syntaxError != nil {
 			return 0, syntaxError
 		}
-		if register != base+lastIndex {
+		if register != base+fixed {
 			panic("lua: compiler lost expression-list register order")
 		}
 		fixed++
@@ -118,188 +105,6 @@ func plainNumericConstant(value compiledExpression) bool {
 		value.constant.kind() == NumberKind &&
 		value.trueExits == emptyJumpList &&
 		value.falseExits == emptyJumpList
-}
-
-// conditionFalseExits lowers a condition with its truthy path falling
-// through and returns every pending false exit.
-func (parser *sourceParser) conditionFalseExits(
-	value *compiledExpression,
-	line uint32,
-) (jumpList, *Error) {
-	emitter := parser.function
-	if value.kind == expressionConstant {
-		if !constantTruth(value.constant) {
-			exit := emitter.emitJump(line)
-			var syntaxError *Error
-			value.falseExits, syntaxError = emitter.joinJumps(
-				exit,
-				value.falseExits,
-			)
-			if syntaxError != nil {
-				return emptyJumpList, syntaxError
-			}
-		}
-		if syntaxError := emitter.patchConditionToHere(
-			value.trueExits,
-		); syntaxError != nil {
-			return emptyJumpList, syntaxError
-		}
-		value.trueExits = emptyJumpList
-	} else if syntaxError := parser.fallThroughIfTrue(
-		value,
-		line,
-	); syntaxError != nil {
-		return emptyJumpList, syntaxError
-	}
-
-	exits := value.falseExits
-	value.falseExits = emptyJumpList
-	if emitter.registerTop != emitter.registerFloor {
-		panic("lua: condition retained temporary registers")
-	}
-	return exits, nil
-}
-
-// fallThroughIfTrue makes the truthy path continue at the next instruction
-// and leaves every false path pending.
-func (parser *sourceParser) fallThroughIfTrue(
-	value *compiledExpression,
-	line uint32,
-) *Error {
-	var exit jumpList
-	switch value.kind {
-	case expressionCondition:
-		exit = jumpAt(value.info)
-		parser.function.invertComparison(exit)
-		value.kind = expressionInvalid
-	case expressionConstant:
-		if constantTruth(value.constant) {
-			break
-		}
-		var syntaxError *Error
-		exit, syntaxError = parser.emitValueExit(value, false, line)
-		if syntaxError != nil {
-			return syntaxError
-		}
-	default:
-		var syntaxError *Error
-		exit, syntaxError = parser.emitValueExit(value, false, line)
-		if syntaxError != nil {
-			return syntaxError
-		}
-	}
-
-	var syntaxError *Error
-	value.falseExits, syntaxError = parser.function.joinJumps(
-		value.falseExits,
-		exit,
-	)
-	if syntaxError != nil {
-		return syntaxError
-	}
-	if syntaxError = parser.function.patchConditionToHere(
-		value.trueExits,
-	); syntaxError != nil {
-		return syntaxError
-	}
-	value.trueExits = emptyJumpList
-	return nil
-}
-
-// fallThroughIfFalse makes the false path continue at the next instruction
-// and leaves every truthy path pending.
-func (parser *sourceParser) fallThroughIfFalse(
-	value *compiledExpression,
-	line uint32,
-) *Error {
-	var exit jumpList
-	switch value.kind {
-	case expressionCondition:
-		exit = jumpAt(value.info)
-		value.kind = expressionInvalid
-	case expressionConstant:
-		if !constantTruth(value.constant) {
-			break
-		}
-		var syntaxError *Error
-		exit, syntaxError = parser.emitValueExit(value, true, line)
-		if syntaxError != nil {
-			return syntaxError
-		}
-	default:
-		var syntaxError *Error
-		exit, syntaxError = parser.emitValueExit(value, true, line)
-		if syntaxError != nil {
-			return syntaxError
-		}
-	}
-
-	var syntaxError *Error
-	value.trueExits, syntaxError = parser.function.joinJumps(
-		value.trueExits,
-		exit,
-	)
-	if syntaxError != nil {
-		return syntaxError
-	}
-	if syntaxError = parser.function.patchConditionToHere(
-		value.falseExits,
-	); syntaxError != nil {
-		return syntaxError
-	}
-	value.falseExits = emptyJumpList
-	return nil
-}
-
-func (parser *sourceParser) emitValueExit(
-	value *compiledExpression,
-	truth bool,
-	line uint32,
-) (jumpList, *Error) {
-	if register, ok := parser.function.takeDeferredNot(value); ok {
-		condition := 1
-		if truth {
-			condition = 0
-		}
-		parser.function.emitABC(
-			opTest,
-			register,
-			0,
-			condition,
-			line,
-		)
-		return parser.function.emitJump(line), nil
-	}
-
-	register, syntaxError := parser.expressionValueToRegister(value, line)
-	if syntaxError != nil {
-		return emptyJumpList, syntaxError
-	}
-	condition := 0
-	if truth {
-		condition = 1
-	}
-	parser.function.emitABC(
-		opTestSet,
-		noRegister,
-		register,
-		condition,
-		line,
-	)
-	exit := parser.function.emitJump(line)
-	parser.releaseExpressionTemporaries(*value)
-	return exit, nil
-}
-
-func constantTruth(value slot) bool {
-	switch value.kind() {
-	case NilKind:
-		return false
-	case BoolKind:
-		return value.isTrue()
-	default:
-		return true
-	}
 }
 
 func (parser *sourceParser) prepareConcat(

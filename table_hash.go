@@ -153,10 +153,6 @@ func (store *tableStore) getString(text string, hash uint32) (slot, bool) {
 	}
 }
 
-// getStringSlot is the prehashed counterpart used when the compiler has
-// already proved that key is a string constant. It avoids repeating generic
-// slot-kind dispatch while retaining content equality for distinct string
-// objects with the same bytes.
 // mainStringEntry returns the entry at key's main position when it holds the
 // identical key representation. Small tables usually find their constant keys
 // there, so executors try it before walking the chain.
@@ -171,6 +167,10 @@ func (store *tableStore) mainStringEntry(key slot, hash uint32) *tableEntry {
 	return entry
 }
 
+// getStringSlot is the prehashed counterpart used when the compiler has
+// already proved that key is a string constant. It avoids repeating generic
+// slot-kind dispatch while retaining content equality for distinct string
+// objects with the same bytes.
 func (store *tableStore) getStringSlot(key slot, hash uint32) (slot, bool) {
 	if store.entries.len() == 0 {
 		return nilSlot, false

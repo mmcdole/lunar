@@ -205,11 +205,9 @@ func (parser *sourceParser) parseCallArguments(
 			if syntaxError != nil {
 				return compiledExpression{}, syntaxError
 			}
-			defer parser.releaseExpressionList(list)
 			explicit = list.valueCount
-			values := parser.values[list.valueBase : list.valueBase+list.valueCount]
-			last := &values[len(values)-1]
-			expected := base + 1 + implicit + len(values) - 1
+			last := &list.last
+			expected := base + implicit + explicit
 			if canExpandResults(*last) {
 				switch last.kind {
 				case expressionCall:

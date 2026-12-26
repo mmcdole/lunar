@@ -87,7 +87,6 @@ func (parser *sourceParser) parseAssignment(
 	if syntaxError != nil {
 		return syntaxError
 	}
-	defer parser.releaseExpressionList(values)
 	targets := parser.targets[targetBase:]
 	storeLine := parser.previousLine
 	if storeLine == 0 {
@@ -217,17 +216,9 @@ func (parser *sourceParser) lowerAssignment(
 
 	if values.valueCount == len(targets) {
 		last := len(targets) - 1
-		for index := 0; index < last; index++ {
-			value := &parser.values[values.valueBase+index]
-			if value.kind != expressionTemporary ||
-				value.info != valueBase+index {
-				panic("lua: compiler lost assignment value order")
-			}
-		}
-		lastValue := &parser.values[values.valueBase+last]
 		if syntaxError := parser.emitAssignmentStore(
 			&targets[last],
-			lastValue,
+			&values.last,
 			line,
 		); syntaxError != nil {
 			return syntaxError
