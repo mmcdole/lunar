@@ -475,6 +475,30 @@ return invalid()
 	assertExecutionValues(t, thread, Nil())
 }
 
+func TestExecutorSparseWritesRespectNewIndex(t *testing.T) {
+	const source = `
+local function check(key)
+	local sink = {}
+	local t = setmetatable({[key] = 1}, {__newindex = sink})
+	t[key] = 2
+	assert(t[key] == 2 and sink[key] == nil)
+	t[key] = nil
+	t[key] = 3
+	assert(t[key] == nil and sink[key] == 3)
+	rawset(t, key, 4)
+	t[key] = 5
+	assert(t[key] == 5 and sink[key] == 3)
+end
+check(1000000)
+-- These keys exceed the 32-bit int and exact-index limits respectively.
+check(2^31)
+check(2^53 + 2)
+return true`
+	if got := runLua51Case(t, source); got != "ok true" {
+		t.Fatal(got)
+	}
+}
+
 func TestExecutorNewIndexMetamethodSemantics(t *testing.T) {
 	state, err := New(Options{})
 	if err != nil {

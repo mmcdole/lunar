@@ -282,8 +282,6 @@ func executeRawTableSet(
 	var index int
 	var arrayKey bool
 	var hash uint32
-	var location tableLocation
-	var found bool
 	switch key.kind() {
 	case NilKind:
 		return code
@@ -303,7 +301,7 @@ func executeRawTableSet(
 				return tableInstructionHandled
 			}
 			arrayKey = true
-			goto resolved
+			goto missing
 		}
 		if math.IsNaN(number) {
 			return code
@@ -314,37 +312,30 @@ func executeRawTableSet(
 		// Preserve positiveIntegerIndex's insertion classification without
 		// repeating the conversion after an allocated-array miss.
 		arrayKey = exact && index > 0 && number <= 1<<53
-		if !arrayKey {
-			hash = hashNumber(number)
+		if arrayKey && table.store.integerKeys == 0 {
+			goto missing
 		}
+		hash = hashNumber(number)
 	case StringKind:
 		hash = uint32(stringSlotHash(key))
 	default:
 		hash = hashReference(key)
 	}
-	_, location, found = table.resolveNormalizedSlot(
-		normalized,
-		index,
-		arrayKey,
-		hash,
-	)
+	// The array case was resolved above. Only a record can remain.
+	if i, ok := table.store.find(normalized, hash); ok {
+		table.replaceResolvedSlot(
+			tableLocation{index: i, lane: tableHashLane},
+			value,
+		)
+		return tableInstructionHandled
+	}
 
-resolved:
-	if !found {
-		if table.metatable == nil ||
-			table.metatable.absentMetamethods&metaNewIndex.bit() != 0 {
-			table.rawSetNormalizedSlot(
-				normalized,
-				index,
-				arrayKey,
-				hash,
-				value,
-			)
-			return tableInstructionHandled
-		}
+missing:
+	if table.metatable != nil &&
+		table.metatable.absentMetamethods&metaNewIndex.bit() == 0 {
 		return code.withOpcode(rawTableMissOpcode(code.opcode()))
 	}
-	table.replaceResolvedSlot(location, value)
+	table.rawSetNormalizedSlot(normalized, index, arrayKey, hash, value)
 	return tableInstructionHandled
 }
 
