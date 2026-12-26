@@ -12,21 +12,8 @@ func (parser *sourceParser) adjustExpressionList(
 	}
 	emitter := parser.function
 	base := list.registerBase
-	values := parser.values[list.valueBase : list.valueBase+list.valueCount]
-
-	for index := 0; index+1 < len(values); index++ {
-		if syntaxError := parser.writeExpression(
-			&values[index],
-			base+index,
-			values[index].line,
-		); syntaxError != nil {
-			return 0, syntaxError
-		}
-	}
-
-	lastIndex := len(values) - 1
-	last := &values[lastIndex]
-	fixed := lastIndex
+	last := &list.last
+	fixed := list.valueCount - 1
 	switch {
 	case canExpandResults(*last) && last.kind == expressionCall:
 		results := wanted - fixed
@@ -77,7 +64,7 @@ func (parser *sourceParser) adjustExpressionList(
 		if syntaxError != nil {
 			return 0, syntaxError
 		}
-		if register != base+lastIndex {
+		if register != base+fixed {
 			panic("lua: compiler lost expression-list register order")
 		}
 		fixed++

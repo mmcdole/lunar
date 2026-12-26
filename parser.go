@@ -11,7 +11,6 @@ type sourceParser struct {
 	current      token
 	function     *functionState
 	names        []*internedText
-	values       []compiledExpression
 	targets      []assignmentTarget
 	nesting      int
 	previousLine uint32
@@ -480,7 +479,6 @@ func (parser *sourceParser) parseLocal() *Error {
 		if listError != nil {
 			return listError
 		}
-		defer parser.releaseExpressionList(values)
 		base, syntaxError = parser.adjustExpressionList(
 			values,
 			len(names),
@@ -524,12 +522,10 @@ func (parser *sourceParser) parseReturn() *Error {
 	if syntaxError != nil {
 		return syntaxError
 	}
-	defer parser.releaseExpressionList(values)
-	expressions := parser.values[values.valueBase : values.valueBase+values.valueCount]
-	lastIndex := len(expressions) - 1
-	last := &expressions[lastIndex]
+	lastIndex := values.valueCount - 1
+	last := &values.last
 
-	if len(expressions) == 1 && !canExpandResults(*last) {
+	if values.valueCount == 1 && !canExpandResults(*last) {
 		register, registerError := parser.expressionToRegister(
 			last,
 			last.line,
@@ -545,7 +541,7 @@ func (parser *sourceParser) parseReturn() *Error {
 		if last.aux != values.registerBase+lastIndex {
 			panic("lua: compiler lost return call register order")
 		}
-		if len(expressions) == 1 {
+		if values.valueCount == 1 {
 			parser.makeTailCall(last)
 		} else if syntaxError = parser.setCallResultCount(
 			last,
@@ -581,7 +577,7 @@ func (parser *sourceParser) parseReturn() *Error {
 	emitter.emitABC(
 		opReturn,
 		values.registerBase,
-		len(expressions)+1,
+		values.valueCount+1,
 		0,
 		line,
 	)

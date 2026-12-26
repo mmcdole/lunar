@@ -331,6 +331,30 @@ func TestCompileSourceClosesNonfinalCallsAndAdjustsFinalCall(t *testing.T) {
 	}
 }
 
+func TestCompileSourcePreservesEarlierValuesAcrossNestedCalls(t *testing.T) {
+	state, thread, result := executeTestChunk(t, `
+local x = 1
+local function bump()
+	x = x + 1
+	return x, -x
+end
+local function relay(...) return ... end
+local a, b, c, d, e = x, relay(x, bump(), bump())
+return a, b, c, d, e
+`)
+	defer state.Close()
+	assertExecutionReturned(t, result)
+	assertExecutionValues(
+		t,
+		thread,
+		Number(1),
+		Number(1),
+		Number(2),
+		Number(3),
+		Number(-3),
+	)
+}
+
 func TestCompileSourceKeepsOnlyFinalArgumentProducerOpen(t *testing.T) {
 	prototype, syntaxError := compileSource(
 		"@calls.lua",
